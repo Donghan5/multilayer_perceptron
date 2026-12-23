@@ -4,6 +4,8 @@ A neural network implemented entirely from scratch using only NumPy (no TensorFl
 
 ## Project Structure
 
+The `train.csv`, `validation.csv`, `model.npz`, `.png` and `.json` files are generated locally and not committed.
+
 ```
 multilayer_perceptron/
 ├── main.py              # CLI entry point for training
@@ -29,7 +31,7 @@ multilayer_perceptron/
 1. **Data split** ([split.py](split.py)): Shuffles `data.csv` with a fixed seed and writes `train.csv` (80%) and `validation.csv` (20%).
 2. **Data loading** ([main.py](main.py)): Reads the CSVs, extracts 30 numeric features (columns 2+), and one-hot encodes the label (`M` → `[0, 1]`, `B` → `[1, 0]`).
 3. **Standardization** ([model.py](model.py)): Z-score normalization applied inside `Model.fit()`. Training mean/std are stored on the model and reused at inference to prevent data leakage.
-4. **Network construction** ([network.py](network.py)): Builds a fully-connected network with configurable hidden layers (default: 3 layers of 24 neurons). Weights are initialized with **He Uniform** (default) or **Xavier Uniform**.
+4. **Network construction** ([network.py](network.py)): Builds a fully-connected network with configurable hidden layers (default: layers of 32, 32 and 16 neurons). Weights are initialized with **He Uniform** (default) or **Xavier Uniform**.
 5. **Forward pass**: Hidden layers use a configurable activation (ReLU or sigmoid); the output layer uses **softmax**.
 6. **Backward pass**: For cross-entropy + softmax the gradient simplifies to `(y_pred - y_true) / batch_size`.
 7. **Optimization** ([optimizer.py](optimizer.py)): **SGD** (vanilla gradient descent) or **Adam** (adaptive moment estimation with bias correction).
@@ -62,14 +64,14 @@ Both optimizers minimize the same loss. Adam keeps per-parameter running average
 
 | Parameter | Value |
 |---|---|
-| Hidden layers | `[24, 24, 24]` |
+| Hidden layers | `[32, 32, 16]` |
 | Hidden activation | ReLU |
 | Weight initialization | He Uniform |
 | Output | 2 neurons (softmax) |
 | Loss | Cross-entropy |
-| Optimizer | Adam (lr = 0.0001) |
-| Batch size | 4 |
-| Epochs | 200 |
+| Optimizer | Adam (lr = 0.001) |
+| Batch size | 8 |
+| Epochs | 700 |
 | Early stopping patience | 10 epochs |
 | Random seed | 42 |
 
@@ -109,8 +111,8 @@ Produces `train.csv` and `validation.csv`.
 
 ```bash
 python main.py --data train.csv --val_data validation.csv \
-  --layers 24 24 24 --epochs 200 --batch_size 4 \
-  --learning_rate 0.0001 --solver adam --activation relu \
+  --layers 32 32 16 --epochs 700 --batch_size 8 \
+  --learning_rate 0.001 --solver adam --activation relu \
   --weights_initializer heUniform --seed 42
 ```
 
@@ -118,10 +120,10 @@ python main.py --data train.csv --val_data validation.csv \
 |---|---|---|
 | `--data` | Training CSV | `train.csv` |
 | `--val_data` | Validation CSV | `validation.csv` |
-| `--layers` | Hidden layer sizes (min 2) | `24 24 24` |
-| `--epochs` | Training epochs | `200` |
-| `--batch_size` | Batch size | `4` |
-| `--learning_rate` | Learning rate | `0.0001` |
+| `--layers` | Hidden layer sizes (min 2) | `32 32 16` |
+| `--epochs` | Training epochs | `700` |
+| `--batch_size` | Batch size | `8` |
+| `--learning_rate` | Learning rate | `0.001` |
 | `--solver` | `adam` or `sgd` | `adam` |
 | `--activation` | `relu` or `sigmoid` | `relu` |
 | `--weights_initializer` | `heUniform` or `xavierUniform` | `heUniform` |
@@ -150,7 +152,14 @@ After creating `train.csv` and `validation.csv`, run:
 python compare_models.py
 ```
 
-The comparison uses the same `[24, 24, 24]` architecture, learning rate (`0.001`), batch size (`32`), and random seed (`42`) for both optimizers. Adam trains for up to 100 epochs and SGD for up to 200 epochs; both use early stopping with a patience of 5 epochs and `min_delta=0.001`.
+Both optimizers use the same `[32, 32, 16]` architecture, batch size (`8`) and random seed (`42`), with per-optimizer training settings:
+
+| Setting | Adam | SGD |
+|---|---|---|
+| Learning rate | `0.001` | `0.01` |
+| Maximum epochs | 700 | 1000 |
+| Early stopping patience | 5 | 20 |
+| `min_delta` | `0.001` | `0.00001` |
 
 Outputs:
 
