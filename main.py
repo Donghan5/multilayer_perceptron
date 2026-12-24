@@ -1,114 +1,72 @@
-import pandas as pd
-import numpy as np
+"""Train the network and save it."""
+
 import argparse
-import matplotlib.pyplot as plt
-import model
-from utils import one_hot_encode, validate_dataset
+
+import numpy as np
+
+from dataset import load_dataset
+from model import Model
+from network import ACTIVATIONS, INITIALIZERS
+from optimizer import OPTIMIZERS
+from plots import plot_curves
+
+MODEL_FILE = "model.npz"
+CURVES_FILE = "learning_curve.png"
 
 
-def get_args():
-	"""
-	Parses command-line arguments for training the MLP model.
-	"""
-	parser = argparse.ArgumentParser(description="Train the MLP model.")
-	parser.add_argument("--data", type=str, default="train.csv", help="Path to the training data CSV file.")
-	parser.add_argument("--val_data", type=str, default="validation.csv", help="Path to the validation data CSV file.")
-	parser.add_argument("--layers", type=int, nargs='+', default=[32, 32, 16], help="Sizes of hidden layers.")
-	parser.add_argument("--epochs", type=int, default=700, help="Number of training epochs.")
-	parser.add_argument("--batch_size", type=int, default=8, help="Batch size for training.")
-	parser.add_argument("--learning_rate", type=float, default=0.001, help="Learning rate for the optimizer.")
-	parser.add_argument("--solver", type=str.lower, choices=["adam", "sgd"], default="adam", help="Select optimizer: adam or sgd.")
-	parser.add_argument("--weights_initializer", type=str, default="heUniform", help="Select weights initializer heUniform or xavierUniform")
-	parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility.")
-	parser.add_argument("--activation", type=str, default="relu", help="Hidden layer activation function: relu or sigmoid")
-	return parser.parse_args()
+def positive_int(text):
+    number = int(text)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
 
 
-
-
-def plot_learning_curve(history):
-	"""
-	Plots the learning curve for training and validation loss and accuracy.
-	"""
-	epochs = range(1, len(history['loss']) + 1)
-
-	plt.figure(figsize=(12, 5))
-
-	plt.subplot(1, 2, 1)
-	plt.plot(epochs, history['loss'], label='Training Loss')
-	if 'val_loss' in history and len(history['val_loss']) > 0:
-		plt.plot(epochs, history['val_loss'], label='Validation Loss')
-	plt.title('Loss Curve')
-	plt.xlabel('Epochs')
-	plt.ylabel('Loss')
-	plt.legend()
-	plt.grid(True)
-	
-	plt.subplot(1, 2, 2)
-	plt.plot(epochs, history['accuracy'], label='Training Accuracy')
-	if 'val_accuracy' in history and len(history['val_accuracy']) > 0:
-		plt.plot(epochs, history['val_accuracy'], label='Validation Accuracy')
-	plt.title('Accuracy Curve')
-	plt.xlabel('Epochs')
-	plt.ylabel('Accuracy')
-	plt.legend()
-	plt.grid(True)
-
-	plt.tight_layout()
-	plt.savefig('learning_curve.png')
-	print("Learning curve saved to learning_curve.png")
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    parser.add_argument("--data", default="train.csv", help="training data")
+    parser.add_argument("--val_data", default="validation.csv", help="validation data")
+    parser.add_argument("--layers", type=positive_int, nargs="+", default=[32, 32, 16],
+                        help="sizes of the hidden layers, at least two")
+    parser.add_argument("--epochs", type=positive_int, default=700, help="maximum number of epochs")
+    parser.add_argument("--batch_size", type=positive_int, default=8, help="rows per update")
+    parser.add_argument("--learning_rate", type=float, default=0.001, help="step size")
+    parser.add_argument("--solver", type=str.lower, choices=OPTIMIZERS, default="adam",
+                        help="optimizer")
+    parser.add_argument("--activation", choices=ACTIVATIONS, default="relu",
+                        help="activation of the hidden layers")
+    parser.add_argument("--weights_initializer", choices=INITIALIZERS, default="heUniform",
+                        help="distribution of the initial weights")
+    parser.add_argument("--seed", type=int, default=42, help="seed of the random numbers")
+    args = parser.parse_args()
+    if len(args.layers) < 2:
+        parser.error("at least two hidden layers are required")
+    return args
 
 
 def main():
-	""" Main function to demonstrate MLP usage """
-	args = get_args()
+    args = parse_args()
+    x_train, y_train = load_dataset(args.data)
+    x_val, y_val = load_dataset(args.val_data)
+    print(f"Training on {len(x_train)} samples, validating on {len(x_val)} samples.")
 
-	if args.seed is not None:
-		np.random.seed(args.seed)
-		
-	if len(args.layers) < 2:
-		raise ValueError("At least two hidden layers are required.")
-	# Load train and validate data
-	try:
-		df_train = pd.read_csv(args.data, header=None)
-		df_val = pd.read_csv(args.val_data, header=None)
-	except FileNotFoundError as e:
-		print(f"File not found: {e}")
-		print("Run 'python split.py' to split the dataset into train and validation sets.")
-		return
+    np.random.seed(args.seed)
+    model = Model(
+        hidden_layers=args.layers,
+        learning_rate=args.learning_rate,
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        solver=args.solver,
+        activation=args.activation,
+        weights_initializer=args.weights_initializer,
+    )
+    history = model.fit(x_train, y_train, x_val, y_val)
+    model.save(MODEL_FILE)
+    plot_curves({
+        "Loss": {"Training": history["loss"], "Validation": history["val_loss"]},
+        "Accuracy": {"Training": history["accuracy"], "Validation": history["val_accuracy"]},
+    }, CURVES_FILE)
 
-	validate_dataset(df_train, name="Training dataset")
-	validate_dataset(df_val, name="Validation dataset")
-
-	X_train = df_train.iloc[:, 2:].values.astype(float)
-	y_train = df_train.iloc[:, 1].values
-	X_val = df_val.iloc[:, 2:].values.astype(float)
-	y_val = df_val.iloc[:, 1].values
-
-	y_train = one_hot_encode(y_train)
-	y_val = one_hot_encode(y_val)
-
-	print(f"Training on {len(X_train)} samples, Validating on {len(X_val)} samples.")
-
-	mlp = model.Model(
-		hidden_layer_sizes=args.layers,
-		learning_rate=args.learning_rate,
-		epochs=args.epochs,
-		batch_size=args.batch_size,
-		solver=args.solver,
-		activation=args.activation,
-		output_activation="softmax",
-		loss="cross_entropy",
-		weights_initializer=args.weights_initializer
-	)
-
-	print("Training the MLP model...")
-	history = mlp.fit(X_train, y_train, X_val, y_val)
-	print("Training completed.")
-
-	mlp.save("model.npz")
-
-	plot_learning_curve(history)
 
 if __name__ == "__main__":
-	main()
+    main()

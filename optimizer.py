@@ -1,63 +1,56 @@
+"""Rules that turn gradients into new weights and biases."""
+
 import numpy as np
 
-"""
-	SGD: Stochastic Gradient Descent
-	Update rule: W = W - learning_rate * gradient
 
-"""
 class Sgd:
-	def __init__(self, learning_rate: float):
-		self.learning_rate = learning_rate
+    """Stochastic gradient descent: one step against the gradient."""
 
-	"""
-		SGD update
-		W = W - learning_rate * gradient
-	"""	
-	def update(self, network, nabla_w, nabla_b):
-		network.weights = [w - self.learning_rate * nw for w, nw in zip(network.weights, nabla_w)]
-		network.biases = [b - self.learning_rate * nb for b, nb in zip(network.biases, nabla_b)]
+    def __init__(self, learning_rate):
+        self.learning_rate = learning_rate
 
-"""
-	ADAM: adapted moment estimation, combines advantages of Momentum and RMSprop techniques
-"""
+    def update(self, network, weight_gradients, bias_gradients):
+        network.weights = self._step(network.weights, weight_gradients)
+        network.biases = self._step(network.biases, bias_gradients)
+
+    def _step(self, parameters, gradients):
+        return [p - self.learning_rate * g for p, g in zip(parameters, gradients)]
+
+
 class Adam:
-	def __init__(self, learning_rate: float, beta1: float = 0.9, beta2: float = 0.999, epsilon: float = 1e-8):
-		self.learning_rate = learning_rate
-		self.beta1 = beta1
-		self.beta2 = beta2
-		self.epsilon = epsilon
-		self.m_w = None	# 1st Momentum
-		self.v_w = None	# 2nd RMSProp
-		self.m_b = None	# 1st Momentum
-		self.v_b = None	# 2nd RMSProp
-		self.timestep = 0
-		
-	
-	def update(self, network, nabla_w, nabla_b):
-		if self.m_w is None:
-			self.m_w = [np.zeros_like(w) for w in network.weights]
-			self.v_w = [np.zeros_like(w) for w in network.weights]
-			self.m_b = [np.zeros_like(b) for b in network.biases]
-			self.v_b = [np.zeros_like(b) for b in network.biases]
-		self.timestep += 1
+    """Adaptive moment estimation.
 
-		new_weights = []
-		new_biases = []
+    Keeps a running mean of the gradient (momentum) and of its square (scale)
+    for every parameter, so that each one gets its own step size. Both means
+    start at 0; dividing by 1 - beta^t corrects that bias.
+    """
 
-		# Update weight and bias
-		for i in range(len(network.weights)):
-			self.m_w[i] = self.beta1 * self.m_w[i] + (1 - self.beta1) * nabla_w[i]
-			self.v_w[i] = self.beta2 * self.v_w[i] + (1 - self.beta2) * nabla_w[i] ** 2
-			self.m_b[i] = self.beta1 * self.m_b[i] + (1 - self.beta1) * nabla_b[i]
-			self.v_b[i] = self.beta2 * self.v_b[i] + (1 - self.beta2) * nabla_b[i] ** 2
-			
-			m_w_hat = self.m_w[i] / (1 - self.beta1 ** self.timestep)
-			v_w_hat = self.v_w[i] / (1 - self.beta2 ** self.timestep)
-			m_b_hat = self.m_b[i] / (1 - self.beta1 ** self.timestep)
-			v_b_hat = self.v_b[i] / (1 - self.beta2 ** self.timestep)
-			
-			new_weights.append(network.weights[i] - self.learning_rate * m_w_hat / (np.sqrt(v_w_hat) + self.epsilon))
-			new_biases.append(network.biases[i] - self.learning_rate * m_b_hat / (np.sqrt(v_b_hat) + self.epsilon))
+    def __init__(self, learning_rate, beta1=0.9, beta2=0.999, epsilon=1e-8):
+        self.learning_rate = learning_rate
+        self.beta1 = beta1
+        self.beta2 = beta2
+        self.epsilon = epsilon
+        self.timestep = 0
+        self.means = None
+        self.squares = None
 
-		network.weights = new_weights
-		network.biases = new_biases
+    def update(self, network, weight_gradients, bias_gradients):
+        parameters = network.weights + network.biases
+        gradients = weight_gradients + bias_gradients
+        if self.means is None:
+            self.means = [np.zeros_like(p) for p in parameters]
+            self.squares = [np.zeros_like(p) for p in parameters]
+        self.timestep += 1
+        updated = [self._step(i, p, g) for i, (p, g) in enumerate(zip(parameters, gradients))]
+        network.weights = updated[:len(network.weights)]
+        network.biases = updated[len(network.weights):]
+
+    def _step(self, i, parameter, gradient):
+        self.means[i] = self.beta1 * self.means[i] + (1 - self.beta1) * gradient
+        self.squares[i] = self.beta2 * self.squares[i] + (1 - self.beta2) * gradient ** 2
+        mean = self.means[i] / (1 - self.beta1 ** self.timestep)
+        square = self.squares[i] / (1 - self.beta2 ** self.timestep)
+        return parameter - self.learning_rate * mean / (np.sqrt(square) + self.epsilon)
+
+
+OPTIMIZERS = {"adam": Adam, "sgd": Sgd}
